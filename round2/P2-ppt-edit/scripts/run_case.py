@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Apply editing instructions to an existing deck, keeping a version trail.
+
+Usage: python scripts/run_case.py [--input /input] [--output /app/output]
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lib"))
+
+import pptkit as K  # noqa: E402
+
+
+def sha(p: str) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def find_deck(input_dir: str) -> str:
+    best = ""
+    for base, _dirs, files in os.walk(input_dir):
+        for fn in files:
+            if fn.lower().endswith((".pptx", ".potx")) and not fn.startswith("~$"):
+                p = os.path.join(base, fn)
+                if os.path.getsize(p) > (os.path.getsize(best) if best else 0):
+                    best = p
+    return best
+
+
+def load_instructions(input_dir: str) -> list:
+    out = []
+    p = os.path.join(input_dir, "case.json")
+    if os.path.isfile(p):
+        try:
+            d = json.load(open(p, encoding="utf-8"))
+            for key in ("instructions", "edits", "commands", "requests"):
+                v = d.get(key)
+                if isinstance(v, list):
+                    out.extend([x if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in v])
+                elif isinstance(v, str):
+                    out.extend([l for l in v.splitlines() if l.strip()])
+        except Exception:
+            pass
+    for name in ("instructions.md", "edits.md", "task.md"):
+        p = os.path.join(input_dir, name)
+        if os.path.isfile(p) and name != "task.md":
+            out.extend([re.sub(r"^\s*[-*\d\.]+\s*", "", l) for l in
+                        open(p, encoding="utf-8", errors="replace").read().splitlines() if l.strip()])
+    return [x for x in out if len(x.strip()) > 3]
+
+
+def parse(ins: str) -> dict:
+    s = ins.strip()
+    idx = None
+    m = re.search(r"(?:第\s*(\d+)\s*页|slide\s*(\d+)|第\s*(\d+)\s*张)", s, re.I)
+    if m:
+        idx = int(next(g for g in m.groups() if g))
+    action = "replace"
+    if re.search(r"(加|补充|新增|append|add)", s, re.I):
+        action = "append"
+    if re.search(r"(字号|font\s*size|pt\b)", s, re.I) and re.search(r"\d{2}", s):
+        action = "font"
+    if re.search(r"(备注|notes?)", s, re.I):
+        action = "notes"
+    size = None
+    ms = re.search(r"(\d{2})\s*(?:pt|磅|号)", s, re.I)
+    if ms:
+        size = int(ms.group(1))
+    pair = re.search(r"[「\"“']([^」\"”']{2,60})[」\"”']\s*(?:改成|改为|换成|->|→|to)\s*[「\"“']([^」\"”']{1,120})[」\"”']", s)
+    find, repl = (pair.group(1), pair.group(2)) if pair else (None, None)
+    if not pair:
+        m2 = re.search(r"(?:把|将)\s*[「\"“']?([^」\"”'，,]{2,60})[」\"”']?\s*(?:改成|改为|换成|替换为)\s*[「\"“']?([^」\"”'。]{1,120})", s)
+        if m2:
+            find, repl = m2.group(1).strip(), m2.group(2).strip()
+    return {"raw": s, "slide": idx, "action": action, "find": find, "replace": repl, "size": size}
+
+
+def locate(prs, hint):
+    if isinstance(hint, int) and 1 <= hint <= len(prs.slides):
+        return prs.slides[hint - 1]
+    return None
+
+
+def apply_one(prs, item: dict) -> dict:
+    from pptx.util import Pt
+    slide = locate(prs, item["slide"]) or prs.slides[len(prs.slides) - 1]
+    changed = {"slide": None, "action": item["action"], "before": "", "after": "", "ok": False}
+    for i, s in enumerate(prs.slides, 1):
+        if s is slide:
+            changed["slide"] = i
+            break
+    before_txt = " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
+    changed["before"] = before_txt[:120]
+
+    if item["action"] == "replace":
+        find, repl = item["find"], item["replace"]
+        if not find or repl is None:
+            return changed
+        hit = False
+        for sh in slide.shapes:
+            if not sh.has_text_frame:
+                continue
+            for para in sh.text_frame.paragraphs:
+                for run in para.runs:
+                    if find in run.text:
+                        run.text = run.text.replace(find, repl)
+                        hit = True
+            if find in sh.text_frame.text and not hit:
+                sh.text_frame.text = sh.text_frame.text.replace(find, repl)
+                hit = True
+        changed["ok"] = hit
+    elif item["action"] == "append":
+        text = item["replace"] or re.sub(r".*(加|补充|新增|append|add)\s*", "", item["raw"]).strip(" ：:，,")
+        if not text:
+            return changed
+        target = None
+        for sh in slide.shapes:
+            if sh.has_text_frame and sh != slide.shapes.title and sh.text_frame.text.strip():
+                target = sh
+                break
+        if target is None:
+            return changed
+        para = target.text_frame.add_paragraph()
+        para.text = "• " + text[:110]
+        for run in para.runs:
+            run.font.size = Pt(16)
+        changed["ok"] = True
+    elif item["action"] == "font":
+        size = item["size"] or 16
+        for sh in slide.shapes:
+            if sh.has_text_frame:
+                for para in sh.text_frame.paragraphs:
+                    for run in para.runs:
+                        run.font.size = Pt(size)
+        changed["ok"] = True
+    elif item["action"] == "notes":
+        text = item["replace"] or item["raw"]
+        slide.notes_slide.notes_text_frame.text = text[:400]
+        changed["ok"] = True
+    after_txt = " ".join(sh.text_frame.text for sh in slide.shapes if sh.has_text_frame)
+    changed["after"] = after_txt[:120]
+    return changed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--input", default="/input")
+    ap.add_argument("--output", default="/app/output")
+    args = ap.parse_args()
+    started = time.time()
+    outdir = os.path.abspath(args.output)
+    os.makedirs(outdir, exist_ok=True)
+    cid = ""
+    p = os.path.join(args.input, "case.json")
+    if os.path.isfile(p):
+        try:
+            cid = str(json.load(open(p, encoding="utf-8")).get("case_id") or "")
+        except Exception:
+            pass
+    payload = {"schema": "skill-result/v1", "case_id": cid or "case", "skill": "deck-editing",
+               "status": "ok", "outputs": {}, "checks": [], "sources": [], "uncertainty": [],
+               "contract": {}, "runtime": {}}
+    deck = find_deck(args.input)
+    if not deck:
+        payload["status"] = "no_inputs"
+        payload["uncertainty"].append("输入目录没有可编辑的 pptx。")
+        payload["checks"] = [{"id": "deck_present", "required": True, "measured": False, "pass": False}]
+        payload["runtime"] = {"seconds": round(time.time() - started, 2)}
+        json.dump(payload, open(os.path.join(outdir, "result.json"), "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1, default=str)
+        print("[status] no_inputs")
+        return 0
+
+    from pptx import Presentation
+    base = os.path.join(outdir, "deck_v0.pptx")
+    shutil.copy(deck, base)
+    prs = Presentation(base)
+    before_audit = K.audit(base)
+    ins = [parse(x) for x in load_instructions(args.input)]
+    rows, cur = [], base
+    for n, item in enumerate(ins, 1):
+        changed = apply_one(prs, item)
+        nxt = os.path.join(outdir, "deck_v{}.pptx".format(n))
+        prs.save(nxt)
+        rows.append({"step": n, "instruction": item["raw"][:120], "slide": changed["slide"],
+                     "action": item["action"], "applied": changed["ok"],
+                     "before": changed["before"], "after": changed["after"], "snapshot": os.path.basename(nxt)})
+        cur = nxt
+    final = os.path.join(outdir, "deck_edited.pptx")
+    prs.save(final)
+    after_audit = K.audit(final)
+    pdf = K.export_pdf(final, outdir)
+
+    with open(os.path.join(outdir, "edit_log.csv"), "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) if rows else
+                           ["step", "instruction", "slide", "action", "applied", "before", "after", "snapshot"])
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+
+    payload["sources"] = [{"file": os.path.basename(deck), "sha256": sha(deck)}]
+    payload["outputs"] = {"deck": "deck_edited.pptx", "edit_log": "edit_log.csv",
+                          "baseline": "deck_v0.pptx"}
+    if pdf.get("pdf"):
+        payload["outputs"]["pdf"] = pdf["pdf"]
+    payload["checks"] = [
+        {"id": "deck_written", "required": True, "measured": "deck_edited.pptx", "pass": os.path.isfile(final)},
+        {"id": "instructions_applied", "required": len(ins), "measured": sum(1 for r in rows if r["applied"]),
+         "pass": sum(1 for r in rows if r["applied"]) == len(ins) and len(ins) > 0},
+        {"id": "slide_count_unchanged", "required": len(before_audit["slides"]),
+         "measured": len(after_audit["slides"]),
+         "pass": len(before_audit["slides"]) == len(after_audit["slides"])},
+        {"id": "no_new_layout_issues", "required": 0,
+         "measured": max(0, len(after_audit["issues"]) - len(before_audit["issues"])),
+         "pass": len(after_audit["issues"]) <= len(before_audit["issues"])},
+        {"id": "version_snapshots", "required": len(ins), "measured": len([1 for r in rows if r["snapshot"]]),
+         "pass": all(r["snapshot"] for r in rows) if rows else False},
+    ]
+    if not ins:
+        payload["uncertainty"].append("没有解析到编辑指令，仅交付原稿副本与审计结果。")
+        payload["status"] = "partial"
+    bad = [r for r in rows if not r["applied"]]
+    if bad:
+        payload["uncertainty"].append("{} 条指令未命中目标文本，需人工确认原文写法。".format(len(bad)))
+    if not pdf.get("exported"):
+        payload["uncertainty"].append("PDF 渲染未完成：" + str(pdf.get("reason")))
+    payload["issues"] = after_audit["issues"][:15]
+    if not all(c["pass"] for c in payload["checks"]):
+        payload["status"] = "partial"
+    payload["runtime"] = {"seconds": round(time.time() - started, 2)}
+    json.dump(payload, open(os.path.join(outdir, "result.json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1, default=str)
+    print("[done] edits={} applied={} slides={} {}s".format(len(ins), len(rows) - len(bad),
+                                                           len(after_audit["slides"]),
+                                                           payload["runtime"]["seconds"]))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)
