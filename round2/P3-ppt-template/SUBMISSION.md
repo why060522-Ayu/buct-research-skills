@@ -13,3 +13,5 @@
 已用自建论文 + 模板验证：8 页全部继承模板版式（8/8），显式字体名 0 处，标题字号 {24,28}、正文字号 {11,14,16,18}，无越界，`layout_usage.csv` 与 `template_layouts.csv` 均可逐页核对。案例运行约 1.4 秒。
 
 已知限制：模板若只有图片占位符，正文改用文本框兜底（已在 CSV 标注）；两栏版式未做分栏填文；无 soffice 时不做 PDF 渲染验证。
+
+复核与对照：`EVIDENCE.md` 列出本族典型失败与对应证据字段，`scripts/ab_audit.py` 可对**任意 Agent 的输出目录**复算同一组检查点（本包冒烟样例：通过 3/不通过 0/不可测 0）。代码、文档与逐文件说明见 https://github.com/why060522-Ayu/buct-research-skills/tree/main/round2/P3-ppt-template 。

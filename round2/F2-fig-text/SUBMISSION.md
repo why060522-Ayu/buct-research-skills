@@ -15,3 +15,5 @@
 已用自建 SVG（标题拼写错误、`Yield (ug/ml)` 非规范单位、`Treatment` 需双语）验证：三种语言版本各跑一次，均只改 3 个目标标签、2 个非目标标签原样保留，文本节点数前后一致；双语版本正确拆成两行，长标题自动换行；PNG 预览经 pymupdf 渲染成功。单案例耗时约 0.8 秒。
 
 已知限制：宽度为字符数估算（CJK 1.0em、拉丁 0.55em），没有用真实字体度量，遇到极端字体可能仍需人工微调；位图输入无法做可编辑改写，会明确返回 `no_inputs`。
+
+复核与对照：`EVIDENCE.md` 列出本族典型失败与对应证据字段，`scripts/ab_audit.py` 可对**任意 Agent 的输出目录**复算同一组检查点（本包冒烟样例：通过 4/不通过 0/不可测 0）。代码、文档与逐文件说明见 https://github.com/why060522-Ayu/buct-research-skills/tree/main/round2/F2-fig-text 。

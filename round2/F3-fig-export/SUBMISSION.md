@@ -15,3 +15,5 @@
 已自测四种配置：180×120 mm / 600 dpi / LZW / RGB 的 TIFF（实测 7.085×4.723 in、600 dpi、tiff_lzw、RGB，全项通过）；89×60 mm 的 PDF（3.504×2.362 in，字体嵌入、页面有可提取文本）；89×60 mm 的 EPS（BoundingBox 反推 3.514×2.375 in，含嵌入字体段）；120×90 mm / 400 dpi / CMYK 的 TIFF（实测 CMYK 与 400 dpi）。单案例耗时 0.8～4.6 秒，远低于 900 秒预算。
 
 已知限制：EPS 的字体嵌入只能从文件结构判断，未在 Adobe 系软件里打开验证；PDF 的 CMYK 与透明度合规未做逐对象检查；pymupdf 缺失时 PDF 字体嵌入退化为关键字判断。
+
+复核与对照：`EVIDENCE.md` 列出本族典型失败与对应证据字段，`scripts/ab_audit.py` 可对**任意 Agent 的输出目录**复算同一组检查点（本包冒烟样例：通过 4/不通过 0/不可测 0）。代码、文档与逐文件说明见 https://github.com/why060522-Ayu/buct-research-skills/tree/main/round2/F3-fig-export 。

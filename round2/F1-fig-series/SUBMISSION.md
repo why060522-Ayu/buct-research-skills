@@ -15,3 +15,5 @@
 已用自建三图系列验证：三张图分别用 Times/Arial/Helvetica、三种蓝红绿、线宽 0.9/1.0/1.6。运行后 21 处样式属性被统一，三张图几何指纹全部保持不变，`style.json` 与 `assets.csv` 正常产出，PNG 预览由统一后的 SVG 渲染成功。耗时约 0.5 秒。
 
 已知限制：色板映射按 HLS 距离取最近邻，极端品牌色可能被映射到相邻色；SVG 中以内联 `style` 写的属性只处理常见键；位图图稿需要先转成 SVG 才能参与统一。
+
+复核与对照：`EVIDENCE.md` 列出本族典型失败与对应证据字段，`scripts/ab_audit.py` 可对**任意 Agent 的输出目录**复算同一组检查点（本包冒烟样例：通过 3/不通过 0/不可测 0）。代码、文档与逐文件说明见 https://github.com/why060522-Ayu/buct-research-skills/tree/main/round2/F1-fig-series 。
