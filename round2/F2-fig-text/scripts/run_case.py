@@ -96,6 +96,10 @@ def main() -> int:
         payload["outputs"]["figure_png"] = os.path.basename(res["png"])
     payload["changes"] = res["changes"]
     payload["language"] = res["language"]
+    if res.get("dropped"):
+        payload["uncertainty"].append(
+            "配置中有 {} 条改字项在图稿里找不到对应文本，已忽略（避免误改无关节点）：{}".format(
+                len(res["dropped"]), "；".join(str(x)[:32] for x in res["dropped"][:5])))
 
     checks = [
         {"id": "svg_rewritten", "required": True, "measured": os.path.basename(res["svg"]), "pass": True},

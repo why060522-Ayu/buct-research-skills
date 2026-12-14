@@ -47,3 +47,11 @@ python scripts/run_case.py --input /input --output /app/output
 
 - 不改母版与主题、不重排未指定页面、不新增未要求的页。
 - 不把"看起来改好了"当成命中；以文本实际变化为准。
+
+## 复算增益（评审/复核用）
+
+```bash
+python scripts/ab_audit.py --output /app/output --input /input
+```
+
+对任意 Agent 的输出目录都能跑：逐项给出「裸模型常见做法 / 本产物证据 / 判定」，落盘 `ab_audit.json` 与 `ab_audit.md`；测不出的项标 `pass: null`，不算通过。详见证由设计见 `EVIDENCE.md`。

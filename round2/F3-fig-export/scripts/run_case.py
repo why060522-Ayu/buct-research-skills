@@ -88,6 +88,7 @@ def main() -> int:
         {"file": os.path.basename(script), "sha256": sha(script)},
     ]
     payload["outputs"] = {"figure": os.path.basename(res["file"]), "preflight": "preflight.json"}
+    payload["config"] = cfg if isinstance(cfg, dict) else {}
     payload["checks"] = [{"id": i["item"], "required": i["required"], "measured": i["measured"],
                           "pass": i["pass"], "note": i.get("note", "")} for i in pf["items"]]
     if not pf["all_pass"]:

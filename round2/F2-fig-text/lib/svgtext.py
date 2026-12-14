@@ -233,6 +233,10 @@ def process(svg_path: str, input_dir: str, outdir: str, case_obj=None, task_text
     if isinstance(case_obj, dict):
         lang_src.update({k: v for k, v in case_obj.items() if v not in (None, "")})
     lang = target_language(lang_src, task_text)
+    # 只保留图稿里真实存在的文本：配置/字典里混进来的路径、表名、嵌套 JSON 一律丢弃
+    node_texts = {norm_key("".join(el.itertext())) for el in find_text_nodes(root)}
+    dropped = [k for k in table if norm_key(k) not in node_texts]
+    table = {k: v for k, v in table.items() if norm_key(k) in node_texts}
     before = {local(el.tag): 1 for el in root.iter()}
     text_before = len(find_text_nodes(root))
     changes, untouched = rewrite(root, table, lang)
@@ -257,6 +261,7 @@ def process(svg_path: str, input_dir: str, outdir: str, case_obj=None, task_text
         for r in table_rows:
             w.writerow(r)
     return {"changes": changes, "untouched": untouched, "table_path": table_path,
+            "dropped": dropped,
             "language": lang, "svg": out_svg, "png": render.get("png") if render.get("renderer") else None,
             "render": render, "text_before": text_before, "text_after": text_after,
             "table_rows": table_rows}
