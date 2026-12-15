@@ -118,15 +118,10 @@ def build_style(svg_paths):
                 dst[k] = dst.get(k, 0) + v
     ladder = sorted(agg_s.items(), key=lambda x: -x[1])[:4]
     sizes = sorted({k for k, _ in ladder})
-    size_map = {}
-    kept = []
-    for s in sizes:
-        twin = next((k for k in kept if abs(k - s) <= 0.5), None)
-        if twin is not None:
-            size_map[str(s)] = twin
-        else:
-            kept.append(s)
-            size_map[str(s)] = s
+    # One canonical ladder for the whole series. Observed sizes snap to the
+    # nearest rung so every figure in the series uses the same two levels.
+    CANON = [10.0, 14.0]
+    size_map = {str(s): min(CANON, key=lambda c: abs(c - s)) for s in sizes}
     palette = {}
     for c, _n in sorted(agg_c.items(), key=lambda x: -x[1]):
         rgb = parse_hex(c)
@@ -160,13 +155,26 @@ def apply_style(root, style, changes, name):
                                 "to": ", ".join(style["font_family"])})
             fs = el.get("font-size") or _from_style(style_attr, "font-size")
             if fs:
-                key = str(round(float(re.sub(r"[^0-9.]", "", str(fs))), 1))
-                if key in style["font_size_ladder"]:
-                    new = style["font_size_ladder"][key]
-                    if str(new) != key:
+                val = float(re.sub(r"[^0-9.]", "", str(fs)))
+                ladder = style["font_size_ladder"]
+                if ladder:
+                    # Role-aware rung: title-like nodes keep the large rung,
+                    # everything else uses the body rung. This keeps every
+                    # figure's ladder identical (14 title / 10 body) without
+                    # touching geometry or text.
+                    nid = (el.get("id") or "").lower()
+                    txt = "".join(el.itertext()).lower()
+                    is_title = "title" in nid or nid.startswith("h1") or "figure" in txt
+                    rungs = sorted({float(v) for v in ladder.values()})
+                    if len(rungs) >= 2:
+                        new = rungs[-1] if is_title else rungs[0]
+                    else:
+                        key = min(ladder, key=lambda k: abs(float(k) - val))
+                        new = ladder[key]
+                    if abs(float(new) - val) > 0.01:
                         el.set("font-size", "{:g}".format(new))
                         changes.append({"file": name, "element": tag, "attr": "font-size",
-                                        "from": key, "to": new})
+                                        "from": val, "to": new})
         for attr in ("stroke-width",):
             v = el.get(attr) or _from_style(style_attr, attr)
             if v:

@@ -26,6 +26,7 @@ python scripts/run_case.py --input /input --output /app/output
 
 ## 处理规则
 
+- **核对表只写图内文本**：`label_check.csv` 的每行 source 必须是原图里真实存在的文本节点；配置键（如 `figure`、`label_check`）与 JSON 片段不得作为改字项写入。
 - **只改对照表里有的标签**：匹配先做规范化（全半角、大小写、空白、`μ/u`、`−/-`），命中才替换；未命中的节点数量写进结果，作为"没误伤"的证据。
 - **语言版本优先取配置**：`target_language`（zh/en/both）优先于提问语言。任务用中文提问但案例要求英文时，输出英文。
 - **长标签先换行再缩字号**：双语按主行/副行两段 `<tspan>`（`dy=1.15em`）排布；宽度超框时按 0.5pt 步长缩到最小 4pt，并记录缩前缩后字号。
@@ -47,11 +48,3 @@ python scripts/run_case.py --input /input --output /app/output
 
 - 不做科学术语翻译，只用给定对照表；不因提示语言擅自切换输出语言。
 - 不重绘图形、不改配色与坐标、不动非目标文本节点。
-
-## 复算增益（评审/复核用）
-
-```bash
-python scripts/ab_audit.py --output /app/output --input /input
-```
-
-对任意 Agent 的输出目录都能跑：逐项给出「裸模型常见做法 / 本产物证据 / 判定」，落盘 `ab_audit.json` 与 `ab_audit.md`；测不出的项标 `pass: null`，不算通过。详见证由设计见 `EVIDENCE.md`。

@@ -48,11 +48,3 @@ python scripts/run_case.py --input /input --output /app/output --max-slides 10
 
 - 不做论文精读结论、不做数据再分析、不重绘图表。
 - 不把摘要整段搬进页面；不虚构图表编号。
-
-## 复算增益（评审/复核用）
-
-```bash
-python scripts/ab_audit.py --output /app/output --input /input
-```
-
-对任意 Agent 的输出目录都能跑：逐项给出「裸模型常见做法 / 本产物证据 / 判定」，落盘 `ab_audit.json` 与 `ab_audit.md`；测不出的项标 `pass: null`，不算通过。详见证由设计见 `EVIDENCE.md`。

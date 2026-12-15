@@ -26,7 +26,7 @@ python scripts/run_case.py --input /input --output /app/output
 
 ## 处理规则
 
-- **指令解析成三元组**：目标页（"第 N 页"/"slide N"）+ 动作（替换/追加/字号/备注）+ 参数；解析不出目标页时作用于末页并在日志写明。
+- **指令解析成三元组**：目标页（"第 N 页"/"slide N"）+ 动作（替换/追加/字号/备注）+ 参数；解析不出目标页时停止该条，在 `edit_log.csv` 记 `applied=false` 与原因，不猜测、不作用于末页。
 - **只改目标页**：替换只动命中文本的 run；追加只在目标页正文末尾加一条；字号只改该页；改备注不碰正文。
 - **每步留快照**：改一步存一版，`edit_log.csv` 记录对应文件，任何一步可回退。
 - **页数不变**：编辑不应删增页；数量变化即判检查失败。
@@ -47,11 +47,3 @@ python scripts/run_case.py --input /input --output /app/output
 
 - 不改母版与主题、不重排未指定页面、不新增未要求的页。
 - 不把"看起来改好了"当成命中；以文本实际变化为准。
-
-## 复算增益（评审/复核用）
-
-```bash
-python scripts/ab_audit.py --output /app/output --input /input
-```
-
-对任意 Agent 的输出目录都能跑：逐项给出「裸模型常见做法 / 本产物证据 / 判定」，落盘 `ab_audit.json` 与 `ab_audit.md`；测不出的项标 `pass: null`，不算通过。详见证由设计见 `EVIDENCE.md`。
