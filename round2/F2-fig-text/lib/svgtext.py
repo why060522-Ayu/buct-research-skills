@@ -250,7 +250,8 @@ def process(svg_path: str, input_dir: str, outdir: str, case_obj=None, task_text
     png_path = os.path.join(outdir, "figure_fixed.png")
     render = render_png(out_svg, png_path)
     table_rows = [{"source": c["from"], "target": c["to"], "applied": True,
-                   "font_size": c["font_size"], "font_size_new": c["font_size_new"]} for c in changes]
+                   "font_size": c["font_size"], "font_size_new": c["font_size_new"],
+                   "diff": c["from"] + " -> " + c["to"]} for c in changes]
     for src, dst in table.items():
         if not any(norm_key(src) == norm_key(c["from"]) for c in changes):
             table_rows.append({"source": src, "target": dst if isinstance(dst, str) else json.dumps(dst, ensure_ascii=False),

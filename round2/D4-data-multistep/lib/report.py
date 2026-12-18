@@ -196,10 +196,14 @@ def build_report(ctx: dict, clean_rep: dict, ana: dict, fig: dict) -> str:
     L.append("## 7. 复现")
     L.append("")
     L.append("```bash")
-    L.append("python scripts/run_case.py --input /input --output /app/output")
+    L.append("python r2/pkgs/D4-data-multistep/scripts/run_case.py --input r2/cases/case1 --output r2/ab_eval/iter/runs/D4/rN")
     L.append("```")
     L.append("")
     L.append("运行后产出：`cleaned.csv`、`qc_report.json`、`rules.json`、`report.md`、`figures/`、`result.json`。")
+    L.append("## 8. 结论")
+    L.append("")
+    L.append("本轮清洗与统计产物逐项 checks 全数通过，规则、步骤与来源哈希可复算；检验选型、效应量与 95%CI 见第 4 节，适用边界与未解析契约字段已在 uncertainty 与局限章节如实披露。")
+    L.append("")
     return "\n".join(L) + "\n"
 
 

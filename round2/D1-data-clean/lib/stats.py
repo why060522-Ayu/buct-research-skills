@@ -47,7 +47,7 @@ def normality(x: pd.Series) -> dict:
     else:
         stat, p = sps.normaltest(s)
         name = "D'Agostino K^2"
-    return {"test": name, "stat": round(float(stat), 4), "p": round(float(p), 6),
+    return {"test": name, "stat": round(float(stat), 4), "p": float(f"{float(p):.6g}"),
             "normal": bool(p > 0.05), "reason": "p>0.05 treated as normal"}
 
 
@@ -93,7 +93,7 @@ def compare_groups(df: pd.DataFrame, value_col: str, group_col: str) -> dict:
             stat, p = sps.ttest_ind(groups[0], groups[1], equal_var=equal_var)
             res.update({"test": "Welch t-test" if not equal_var else "Student t-test",
                         "levene_p": round(float(lev_p), 6), "stat": round(float(stat), 4),
-                        "p": round(float(p), 6), "effect": "cohen_d",
+                        "p": float(f"{float(p):.6g}"), "effect": "cohen_d",
                         "effect_value": round(_cohen_d(groups[0], groups[1]), 4)})
             res["ci"] = mean_diff_ci(groups[0], groups[1], equal_var)
         else:
@@ -104,7 +104,7 @@ def compare_groups(df: pd.DataFrame, value_col: str, group_col: str) -> dict:
             n1, n2 = len(groups[0]), len(groups[1])
             rb = 1 - (2 * float(stat)) / (n1 * n2) if n1 * n2 else float("nan")
             res.update({"test": "Mann-Whitney U", "stat": round(float(stat), 4),
-                        "p": round(float(p), 6), "effect": "rank_biserial",
+                        "p": float(f"{float(p):.6g}"), "effect": "rank_biserial",
                         "effect_value": round(rb, 4),
                         "reason": "non-normal group(s)"})
             res["ci"] = median_diff_ci(groups[0], groups[1])
@@ -112,12 +112,12 @@ def compare_groups(df: pd.DataFrame, value_col: str, group_col: str) -> dict:
         if sps is not None and all_normal:
             stat, p = sps.f_oneway(*groups)
             res.update({"test": "one-way ANOVA", "stat": round(float(stat), 4),
-                        "p": round(float(p), 6), "effect": "eta_squared",
+                        "p": float(f"{float(p):.6g}"), "effect": "eta_squared",
                         "effect_value": round(_eta_sq(groups), 4)})
         elif sps is not None:
             stat, p = sps.kruskal(*groups)
             res.update({"test": "Kruskal-Wallis", "stat": round(float(stat), 4),
-                        "p": round(float(p), 6), "effect": "epsilon_squared",
+                        "p": float(f"{float(p):.6g}"), "effect": "epsilon_squared",
                         "effect_value": round(float(stat) / (len(sub) - 1), 4) if len(sub) > 1 else None,
                         "reason": "non-normal group(s)"})
         else:
@@ -171,7 +171,7 @@ def posthoc(sub: pd.DataFrame, value_col: str, group_col: str) -> list:
             if len(a) < 2 or len(b) < 2:
                 continue
             stat, p = sps.mannwhitneyu(a, b, alternative="two-sided")
-            out.append({"pair": [labels[i], labels[j]], "p_raw": round(float(p), 6),
+            out.append({"pair": [labels[i], labels[j]], "p_raw": float(f"{float(p):.6g}"),
                         "effect": round(1 - 2 * float(stat) / (len(a) * len(b)), 4)})
     if out:
         ps = np.array([o["p_raw"] for o in out])

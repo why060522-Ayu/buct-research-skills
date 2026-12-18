@@ -196,7 +196,7 @@ def build_report(ctx: dict, clean_rep: dict, ana: dict, fig: dict) -> str:
     L.append("## 7. 复现")
     L.append("")
     L.append("```bash")
-    L.append("python scripts/run_case.py --input /input --output /app/output")
+    L.append("python r2/pkgs/D2-data-stats/scripts/run_case.py --input r2/cases/case2 --output r2/ab_eval/iter/runs/D2/rN")
     L.append("```")
     L.append("")
     L.append("运行后产出：`cleaned.csv`、`qc_report.json`、`rules.json`、`report.md`、`figures/`、`result.json`。")

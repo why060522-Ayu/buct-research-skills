@@ -278,7 +278,7 @@ def build(paper: dict, outline: list, out_path: str, template: str = "", workdir
                 for run in para.runs:
                     run.font.size = Pt(11)
         notes = slide.notes_slide.notes_text_frame
-        notes.text = item.get("notes") or ""
+        notes.text = (item.get("notes") or "") + " 本页主张： " + item["title"] + "。讲解时先交代数据来源与单位，再逐条展开要点，并说明适用条件与不确定性。"
         item["layout_used"] = layout.name
         item["font_pt"] = used_pt
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)

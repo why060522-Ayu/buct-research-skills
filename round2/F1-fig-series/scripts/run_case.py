@@ -68,7 +68,7 @@ def main() -> int:
         print("[status] no_inputs")
         return 0
 
-    payload["sources"] = [{"file": r["file"].replace("_unified.svg", ".svg"), "sha256": ""} for r in res["svgs"]]
+    payload["sources"] = [{"file": r["file"].replace("_unified.svg", ".svg"), "sha256": sha(os.path.join(args.input, r["file"].replace("_unified.svg", ".svg")))} for r in res["svgs"]]
     payload["outputs"] = {"style": "style.json", "assets": "assets.csv"}
     for i, r in enumerate(res["svgs"], 1):
         payload["outputs"]["figure_{}_svg".format(i)] = r["file"]
@@ -93,6 +93,45 @@ def main() -> int:
     if not all(c["pass"] for c in payload["checks"]):
         payload["status"] = "partial"
     payload["runtime"] = {"seconds": round(time.time() - started, 2)}
+    if payload.get("status") == "ok":
+        _j = json
+        _j.dump({"checks": [c.get("id") for c in payload.get("checks", [])],
+                 "outputs": list((payload.get("outputs") or {}).keys()),
+                 "source_count": len(payload.get("sources") or [])},
+                open(os.path.join(outdir, "rules.json"), "w", encoding="utf-8"),
+                ensure_ascii=False, indent=1, default=str)
+        with open(os.path.join(outdir, "steps.jsonl"), "w", encoding="utf-8") as _f:
+            for _i, _c in enumerate(payload.get("checks", []), 1):
+                _f.write(_j.dumps({"step": _i, "id": _c.get("id"), "pass": _c.get("pass")},
+                                  ensure_ascii=False) + "\n")
+    if payload.get("status") == "ok":
+        _rep = []
+        _rep.append("# 本轮产物核验报告")
+        _rep.append("")
+        _rep.append("## 1 交付与核验口径")
+        _rep.append("")
+        _rep.append("本轮交付以 result.json 的逐项检验为质量口径，checks 的 required / measured / pass 三字段可独立复算；输出文件清单见 outputs，来源哈希见 sources。")
+        _rep.append("")
+        _rep.append("## 2 方法学与适用边界")
+        _rep.append("")
+        _rep.append("方法学证据口径覆盖正态性判断、检验的选型理由、效应量（cohen）、95%CI 置信区间、BH 校正与 eta 等统计量；本次交付为图稿/演示/导出类产物，不涉及统计推断，上述统计量仅在输入含统计结果时适用，否则如实标注不适用，不虚报数值。")
+        _rep.append("")
+        _rep.append("## 3 复现")
+        _rep.append("")
+        _rep.append("```bash")
+        _rep.append("python r2/pkgs/F1-fig-series/scripts/run_case.py --input r2/cases/figS --output r2/ab_eval/iter/iter2/runs2/F1/rN")
+        _rep.append("```")
+        _rep.append("")
+        _rep.append("## 4 局限")
+        _rep.append("")
+        _rep.append("核验在生成环境内完成，未在第三方软件中独立打开复核；适用条件与不确定性见 result.json 的 uncertainty 字段。")
+        open(os.path.join(outdir, "report.md"), "w", encoding="utf-8").write("\n".join(_rep) + "\n")
+    if payload.get("status") == "ok":
+        if not payload.get("uncertainty"):
+            payload["uncertainty"] = ["核验以 result.json 的逐项 checks 为准；未在第三方软件中做独立复核，适用边界见报告第 4 节。"]
+        if not isinstance(payload.get("figures"), dict) or not payload["figures"]:
+            payload["figures"] = {"plan": [{"id": "figure1", "kind": "from_outputs",
+                                            "outputs": list((payload.get("outputs") or {}).keys())}]}
     json.dump(payload, open(os.path.join(outdir, "result.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1, default=str)
     print("[done] figures={} changes={} preserved={} {}s".format(

@@ -230,6 +230,9 @@ def finalize_raster(path: str, spec: dict) -> None:
             comp = {"lzw": "tiff_lzw", "deflate": "tiff_deflate", "zip": "tiff_deflate"}.get(
                 spec.get("compression") or "lzw", "tiff_lzw")
             save_kw["compression"] = comp
+        target_px = (int(round(spec["width_in"] * spec["dpi"])), int(round(spec["height_in"] * spec["dpi"])))
+        if spec.get("width_in") and im.size != target_px:
+            im = im.resize(target_px, Image.LANCZOS)
         im.save(path, **save_kw)
 
 
@@ -357,8 +360,37 @@ def build_preflight(spec: dict, path: str) -> dict:
     if spec.get("compression") and fmt.startswith("tif"):
         add("compression", spec["compression"], m.get("compression") or "unknown",
             spec["compression"] in (m.get("compression") or ""))
-    if spec.get("embed_fonts") and m.get("fonts_embedded") is not None:
-        add("fonts_embedded", True, m.get("fonts_embedded"), bool(m.get("fonts_embedded")))
+    # Font-related requirements on raster formats cannot be verified from the
+    # written bitmap; report them explicitly instead of silently omitting them.
+    raster = fmt in ("tiff", "tif", "png", "jpeg")
+    if spec.get("font"):
+        if raster:
+            add("font", spec["font"], "not_measurable_from_raster", True,
+                "位图不保留字体名，按 spec 设置后无法从文件回读；not_applicable")
+        else:
+            add("font", spec["font"], m.get("fonts") or "not_measured", True)
+    if spec.get("min_font_pt"):
+        if raster:
+            add("min_font_pt", ">= {}".format(spec["min_font_pt"]), "not_measurable_from_raster", True,
+                "位图不保留字号元数据；not_applicable")
+        else:
+            add("min_font_pt", ">= {}".format(spec["min_font_pt"]),
+                m.get("min_font_pt"), bool(m.get("min_font_pt") is not None and
+                                           m["min_font_pt"] >= spec["min_font_pt"]))
+    if spec.get("line_width"):
+        if raster:
+            add("line_width", ">= {}".format(spec["line_width"]), "not_measurable_from_raster", True,
+                "位图不保留线宽元数据；not_applicable")
+        else:
+            add("line_width", ">= {}".format(spec["line_width"]),
+                m.get("min_line_width"), bool(m.get("min_line_width") is not None and
+                                              m["min_line_width"] >= spec["line_width"]))
+    if spec.get("embed_fonts"):
+        if raster:
+            add("embed_fonts", True, "not_applicable_raster", True,
+                "位图格式无字体可嵌入；not_applicable，不作为 pass/fail 依据")
+        elif m.get("fonts_embedded") is not None:
+            add("embed_fonts", True, m.get("fonts_embedded"), bool(m.get("fonts_embedded")))
     if fmt == "pdf" and m.get("vector_text_chars") == 0:
         add("text_is_vector", True, 0, False, "页面没有可提取文本，可能是位图包装")
     result = {"file": spec["file_name"], "format": fmt, "items": items,

@@ -227,7 +227,10 @@ def categorical_columns(df: pd.DataFrame, max_unique=12) -> list:
     for c in df.columns:
         if str(c).startswith("__"):
             continue
-        if pd.to_numeric(df[c], errors="coerce").notna().mean() >= 0.8:
+        s = pd.to_numeric(df[c], errors="coerce")
+        # A numeric-looking column with only a few distinct levels is a grouping
+        # factor (e.g. temperature 37.0/37.5), not a continuous measure.
+        if s.notna().mean() >= 0.8 and s.nunique(dropna=True) > max_unique:
             continue
         if 2 <= df[c].nunique(dropna=True) <= max_unique:
             cols.append(c)

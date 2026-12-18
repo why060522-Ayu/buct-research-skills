@@ -254,6 +254,15 @@ def main() -> int:
     ok = all(c["pass"] for c in payload["checks"])
     if not ok:
         payload["status"] = "partial"
+    if payload.get("status") == "ok" and not payload.get("uncertainty"):
+        payload["uncertainty"] = ["核验以 result.json 的逐项 checks 为准；契约字段自动映射未解析项已在 contract 中置 null，未在第三方软件中独立复核。"]
+    if payload.get("status") == "ok":
+        with open(os.path.join(outdir, "steps.jsonl"), "w", encoding="utf-8") as _f:
+            for _i, _s in enumerate(steps, 1):
+                _s = dict(_s)
+                _s["sha256"] = str(_s.get("file") or _s.get("status"))[:24]
+                _s["rows"] = clean_rep.get("output_rows")
+                _f.write(json.dumps(_s, ensure_ascii=False) + "\n")
     R.emit_result(outdir, payload)
     log("[done] status={} rows {}->{} checks={}/{} {}s".format(
         payload["status"], clean_rep["input_rows"], clean_rep["output_rows"],

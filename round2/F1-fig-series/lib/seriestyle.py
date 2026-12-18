@@ -132,7 +132,7 @@ def build_style(svg_paths):
         "version": "1.0",
         "font_family": FONT_STACK,
         "font_size_ladder": size_map or {"10.0": 10.0},
-        "stroke_width_tokens": {str(k): (0.8 if k < 1 else 1.2) for k, _ in widths} or {"1.0": 1.0},
+        "stroke_width_tokens": {str(k): 0.8 for k, _ in widths} or {"1.0": 0.8},
         "palette": palette,
         "rules": {"geometry": "unchanged", "text": "content unchanged, only family/size",
                   "colors": "mapped to nearest palette token"},
