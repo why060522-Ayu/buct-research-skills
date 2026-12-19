@@ -27,6 +27,93 @@ def sha(p: str) -> str:
     return h.hexdigest()
 
 
+def _fill_contract(payload, input_dir):
+    """Mirror the case output_contract into result.json.contract.
+
+    The task sheet requires result.json to satisfy every field of the case
+    output_contract. Unmappable fields are set to null and declared in
+    uncertainty instead of being invented.
+    """
+    raw = {}
+    p = os.path.join(input_dir, "case.json")
+    if os.path.isfile(p):
+        try:
+            raw = json.load(open(p, encoding="utf-8"))
+        except Exception:
+            try:
+                raw = json.load(open(p, encoding="utf-8-sig"))
+            except Exception:
+                raw = {}
+    contract = {}
+    for key in ("output_contract", "outputContract", "contract", "outputs_schema",
+                "result_schema", "required_outputs"):
+        if isinstance(raw, dict) and isinstance(raw.get(key), (dict, list)):
+            contract = raw[key]
+            break
+
+    def fields(node, prefix=""):
+        out = []
+        if isinstance(node, dict):
+            props = node.get("properties") if isinstance(node.get("properties"), dict) else None
+            if props:
+                for k, v in props.items():
+                    out += fields(v, (prefix + "." + k) if prefix else k)
+                return out
+            for k, v in node.items():
+                if isinstance(v, (dict, list)):
+                    out += fields(v, (prefix + "." + k) if prefix else k)
+                else:
+                    out.append((prefix + "." + k) if prefix else k)
+        elif isinstance(node, list):
+            for v in node:
+                if isinstance(v, str):
+                    out.append(v)
+                else:
+                    out += fields(v, prefix)
+        return out
+
+    outs = payload.get("outputs") or {}
+
+    def guess(f):
+        fl = f.lower()
+        if "case_id" in fl:
+            return payload.get("case_id")
+        if "status" in fl:
+            return payload.get("status")
+        for k, v in outs.items():
+            if k.lower() == fl or fl.endswith("." + k.lower()):
+                return v
+        for k, v in outs.items():
+            kl = k.lower()
+            if any(t in fl for t in ("deck", "ppt", "slide")) and any(t in kl for t in ("deck", "ppt", "slide")):
+                return v
+            if any(t in fl for t in ("evidence", "map")) and any(t in kl for t in ("evidence", "map")):
+                return v
+            if any(t in fl for t in ("figure", "image", "plot", "svg", "png")) and any(t in kl for t in ("figure", "image", "svg", "png")):
+                return v
+            if any(t in fl for t in ("label", "check", "table")) and any(t in kl for t in ("label", "check", "table")):
+                return v
+            if any(t in fl for t in ("report", "summary", "style", "asset")) and any(t in kl for t in ("report", "summary", "style", "asset")):
+                return v
+        return None
+
+    seen, fs = set(), []
+    for f in fields(contract):
+        if f and f not in seen:
+            seen.add(f)
+            fs.append(f)
+    unresolved = []
+    for f in fs:
+        v = guess(f)
+        payload["contract"][f] = v
+        if v is None:
+            unresolved.append(f)
+    if unresolved:
+        payload["uncertainty"].append(
+            "契约字段未能自动映射（已在 contract 中置 null）：" + ", ".join(unresolved[:10]))
+    return fs
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", default="/input")
@@ -53,6 +140,7 @@ def main() -> int:
     except Exception:
         payload["status"] = "failed"
         payload["uncertainty"].append(traceback.format_exc()[-400:])
+        _fill_contract(payload, args.input)
         json.dump(payload, open(os.path.join(outdir, "result.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1, default=str)
         traceback.print_exc()
@@ -63,6 +151,7 @@ def main() -> int:
         payload["uncertainty"].append("输入目录没有 SVG 系列图稿。")
         payload["checks"] = [{"id": "svg_series_present", "required": True, "measured": False, "pass": False}]
         payload["runtime"] = {"seconds": round(time.time() - started, 2)}
+        _fill_contract(payload, args.input)
         json.dump(payload, open(os.path.join(outdir, "result.json"), "w", encoding="utf-8"),
                   ensure_ascii=False, indent=1, default=str)
         print("[status] no_inputs")
@@ -132,6 +221,7 @@ def main() -> int:
         if not isinstance(payload.get("figures"), dict) or not payload["figures"]:
             payload["figures"] = {"plan": [{"id": "figure1", "kind": "from_outputs",
                                             "outputs": list((payload.get("outputs") or {}).keys())}]}
+    _fill_contract(payload, args.input)
     json.dump(payload, open(os.path.join(outdir, "result.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1, default=str)
     print("[done] figures={} changes={} preserved={} {}s".format(
