@@ -23,8 +23,6 @@ import re
 import zipfile
 from datetime import datetime
 
-# ---------------------------------------------------------------- helpers
-
 
 def _j(path):
     try:
@@ -33,14 +31,12 @@ def _j(path):
     except (OSError, json.JSONDecodeError):
         return None
 
-
 def _rows(path):
     try:
         with open(path, encoding="utf-8-sig", newline="") as f:
             return list(csv.DictReader(f))
     except OSError:
         return []
-
 
 def _text(path):
     try:
@@ -49,14 +45,12 @@ def _text(path):
     except (OSError, UnicodeDecodeError):
         return ""
 
-
 def _sha(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
-
 
 def _item(iid, dimension, naive, evidence, measured, ok, how):
     return {
@@ -69,13 +63,11 @@ def _item(iid, dimension, naive, evidence, measured, ok, how):
         "how_checked": how,
     }
 
-
 def _num(s):
     try:
         return float(str(s).replace(",", "").strip())
     except (TypeError, ValueError):
         return None
-
 
 def _close(a, b, tol=5e-3):
     if a is None or b is None:
@@ -83,11 +75,7 @@ def _close(a, b, tol=5e-3):
     scale = max(1.0, abs(a), abs(b))
     return abs(a - b) <= tol * scale
 
-
-# ---------------------------------------------------------------- data family
-
 SENTINEL_REASONS = ("missing_code", "not_detected", "below_lod", "missing")
-
 
 def _audit_data(outdir, inputdir):
     items = []
@@ -288,365 +276,13 @@ def _audit_data(outdir, inputdir):
         stray, ok, "比对输入文件 mtime 与 result.json mtime"))
     return items, res
 
-
-# ------------------------------------------------------------- figure family
-
-def _svg_fingerprint(root):
-    parts = []
-    for el in root.iter():
-        tag = el.tag.split("}")[-1]
-        if tag == "text":
-            parts.append("T:" + "".join(el.itertext()))
-        for k in ("d", "x", "y", "x1", "y1", "x2", "y2", "width", "height", "points", "cx", "cy", "r"):
-            if el.get(k):
-                parts.append("{}:{}={}".format(tag, k, el.get(k)))
-    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]
-
-
-def _parse_svg(path):
-    import xml.etree.ElementTree as ET  # noqa: PLC0415
-
-    try:
-        return ET.parse(path).getroot()
-    except (OSError, ET.ParseError):
-        return None
-
-
-def _audit_series(outdir, inputdir):
-    items = []
-    style = _j(os.path.join(outdir, "style.json")) or {}
-    res = _j(os.path.join(outdir, "result.json")) or {}
-    unified = [f for f in os.listdir(outdir) if f.endswith("_unified.svg")]
-    same, moved = 0, []
-    if inputdir:
-        files = {f.lower(): os.path.join(inputdir, f) for f in os.listdir(inputdir) if f.lower().endswith(".svg")}
-        for out_name in unified:
-            stem = out_name[: -len("_unified.svg")].lower()
-            src = None
-            for k, p in files.items():
-                if os.path.splitext(k)[0] == stem:
-                    src = p
-                    break
-            if not src:
-                continue
-            a, b = _parse_svg(src), _parse_svg(os.path.join(outdir, out_name))
-            if a is None or b is None:
-                continue
-            if _svg_fingerprint(a) == _svg_fingerprint(b):
-                same += 1
-            else:
-                moved.append(out_name)
-    items.append(_item(
-        "geometry_unchanged", "实际效果",
-        "统一风格时顺手改了数据点、轴范围或文本，图与结论不再对应",
-        "{} 张输出图坐标+文本指纹与输入一致，不一致 {}".format(same, len(moved)),
-        {"same": same, "changed": moved}, (not moved) if same or moved else None,
-        "对输入/输出 SVG 计算坐标与文本指纹（不含样式属性）后比对"))
-
-    fams = style.get("font_family")
-    pal = style.get("palette") or {}
-    items.append(_item(
-        "style_single_token", "创新增益",
-        "每张图各写各的字体与色值，系列图无法并排看到一起",
-        "字体梯 {}；颜色归一 {} 条映射".format(
-            fams if isinstance(fams, list) else fams, len(pal) if isinstance(pal, dict) else 0),
-        {"font_family": fams, "palette_map": len(pal) if isinstance(pal, dict) else 0},
-        bool(fams) and (len(pal) > 0 if isinstance(pal, dict) else False),
-        "style.json 的 font_family 与 palette 映射条数"))
-
-    assets = _rows(os.path.join(outdir, "assets.csv"))
-    items.append(_item(
-        "assets_traceable", "生态贡献",
-        "交付一堆图，说不清每张图的源文件与改动",
-        "assets.csv 记录 {} 条素材映射".format(len(assets)),
-        {"rows": len(assets)}, bool(assets),
-        "assets.csv 行数"))
-    return items, res
-
-
-def _audit_text(outdir, inputdir):
-    items = []
-    res = _j(os.path.join(outdir, "result.json")) or {}
-    svg_path = os.path.join(outdir, "figure_fixed.svg")
-    root = _parse_svg(svg_path)
-    node_texts = []
-    if root is not None:
-        for el in root.iter():
-            if el.tag.split("}")[-1] == "text":
-                node_texts.append("".join(el.itertext()).strip())
-    rows = _rows(os.path.join(outdir, "label_check.csv"))
-    table = [r for r in rows if str(r.get("font_size") or "").strip()]
-    applied = [r for r in table if str(r.get("applied", "")).lower() in ("true", "1", "yes")]
-    items.append(_item(
-        "labels_applied", "实际效果",
-        "只改截图里的像素，不改矢量文本，返修时又要重新画",
-        "{} 条改字项，{} 条已落到 SVG 文本节点".format(len(table), len(applied)),
-        {"pairs": len(table), "applied": len(applied)},
-        (len(applied) == len(table)) if table else None,
-        "label_check.csv 中带 font_size 的行（= 图稿里真实存在的文本）与应用结果"))
-
-    residual = [r.get("source") for r in applied if (r.get("source") or "").strip() in node_texts]
-    items.append(_item(
-        "no_residual_wrong_text", "实际效果",
-        "改完仍留着旧错字，或改了 A 处漏了 B 处",
-        "输出 SVG 的文本节点中仍与原文完全相同的 {} 条".format(len(residual)),
-        residual[:5], (len(residual) == 0) if applied else None,
-        "解析 figure_fixed.svg 的 text 节点全文，与每条 source 做精确比对（不用子串，避免把 English 段落里的同名单词误判）"))
-
-    lang = str(res.get("language") or "")
-    stacked = 0
-    if root is not None:
-        for el in root.iter():
-            if el.tag.split("}")[-1] == "text" and el.findall(".//{*}tspan"):
-                stacked += 1
-    need_both = "both" in lang
-    items.append(_item(
-        "bilingual_stacked", "实际效果",
-        "中英两版各存一个文件，投稿时再手工拼",
-        "language={}，{} 个文本节点含 tspan 堆叠".format(lang or "未声明", stacked),
-        {"language": lang, "stacked_nodes": stacked},
-        (stacked >= len(applied)) if (need_both and applied) else None,
-        "解析输出 SVG，统计内含 <tspan> 的 text 节点数"))
-
-    shrink = [(r.get("source"), _num(r.get("font_size")), _num(r.get("font_size_new"))) for r in applied]
-    shrink = [x for x in shrink if x[1] and x[2]]
-    ok = None
-    if shrink:
-        ratios = [n / o for _, o, n in shrink]
-        ok = min(ratios) >= 0.85
-    items.append(_item(
-        "font_floor_respected", "可靠体验",
-        "为塞下译文把字号压到不可读",
-        "字号变化 " + ("、".join("{}→{}".format(o, n) for _, o, n in shrink) or "无") + "（下限 85% 原字号）",
-        [{"source": s0, "from": o, "to": n} for s0, o, n in shrink], ok,
-        "label_check.csv 的 font_size 与 font_size_new 逐条求比值"))
-    return items, res
-
-
-def _audit_export(outdir, inputdir):
-    items = []
-    res = _j(os.path.join(outdir, "result.json")) or {}
-    pf = _j(os.path.join(outdir, "preflight.json")) or {}
-    its = pf.get("items") or []
-    failed = [i for i in its if not i.get("pass")]
-    items.append(_item(
-        "preflight_all_pass", "实际效果",
-        "导出后不检查，尺寸/分辨率/色彩模式错了也不知道",
-        "preflight 共 {} 项，未通过 {}".format(len(its), len(failed)),
-        {"items": len(its), "failed": [f.get("item") for f in failed]},
-        bool(its) and not failed,
-        "preflight.json 每项 required/measured/pass"))
-
-    target = pf.get("file")
-    magic_ok, magic_seen = None, None
-    if target and os.path.exists(os.path.join(outdir, target)):
-        with open(os.path.join(outdir, target), "rb") as f:
-            head = f.read(8)
-        magic_seen = head.hex()
-        fmt = (pf.get("format") or "").lower()
-        table = {b"II*\x00": "tiff", b"MM\x00*": "tiff", b"%PDF": "pdf", b"\x89PNG": "png",
-                 b"\xc5\xd0\xd3\xc6": "eps", b"%!PS": "eps"}
-        got = None
-        for sig, name in table.items():
-            if head.startswith(sig):
-                got = name
-                break
-        magic_ok = (got == fmt) if fmt else None
-        items.append(_item(
-            "format_magic_matches", "结果可核验性",
-            "把 PNG 改名成 .tif 交付，投稿系统或印厂才发现",
-            "声明 {}，文件头 {}".format(fmt, got or magic_seen),
-            {"declared": fmt, "magic": got}, magic_ok,
-            "读导出文件前 8 字节比对魔数"))
-    else:
-        items.append(_item(
-            "format_magic_matches", "结果可核验性",
-            "把 PNG 改名成 .tif 交付，投稿系统或印厂才发现",
-            "未找到导出文件 {}".format(target), {"file": target}, None,
-            "读导出文件前 8 字节比对魔数"))
-
-    cfg = res.get("config") or {}
-    req = cfg.get("requirements") if isinstance(cfg.get("requirements"), dict) else cfg
-    req = {k: v for k, v in (req or {}).items() if k not in ("case_id", "output_contract")}
-    ALIAS = {
-        "file_name": ("file",), "format": ("format",), "size": ("physical_size",),
-        "dpi": ("dpi",), "color_mode": ("color_mode",), "compression": ("compression",),
-        "max_size_kb": ("file_bytes", "bytes"), "font": ("font",),
-        "min_font_pt": ("font",), "line_width": ("line_width", "stroke"),
-        "embed_fonts": ("font",),
-    }
-    item_names = [str(i.get("item", "")).lower() for i in its]
-    covered, uncovered = [], []
-    for k in req:
-        keys = ALIAS.get(str(k).lower(), (str(k).lower(),))
-        (covered if any(any(a in n for a in keys) for n in item_names) else uncovered).append(k)
-    core = ("file_name", "format", "size", "dpi", "color_mode", "compression", "max_size_kb")
-    core_missing = [k for k in core if k in req and k in uncovered]
-    items.append(_item(
-        "config_keys_covered", "生态贡献",
-        "要求里给了七八个参数，只落实了两三个",
-        "要求 {} 项，preflight 覆盖 {} 项；未覆盖：{}".format(
-            len(req), len(covered), "、".join(str(u) for u in uncovered) or "无"),
-        {"required": sorted(req), "covered": covered, "uncovered": uncovered},
-        (not core_missing) if req else None,
-        "把导出要求里的键与 preflight 检查项做别名匹配，核心 7 项（文件名/格式/尺寸/dpi/色彩/压缩/体积）必须都有对应检查"))
-
-    unknown = [i for i in its if i.get("pass") is None]
-    items.append(_item(
-        "unknown_not_claimed", "可靠体验",
-        "测不出来的项直接写「通过」",
-        "preflight 中标注为不可测的项 {} 个".format(len(unknown)),
-        {"unknown": [u.get("item") for u in unknown]}, len(unknown) == 0,
-        "preflight.json 是否存在 pass=null 的含糊项"))
-    return items, res
-
-
-# ---------------------------------------------------------------- ppt family
-
-def _slide_xml(path):
-    """Map slide-part name -> bytes, for before/after comparison."""
-    out = {}
-    try:
-        with zipfile.ZipFile(path) as z:
-            for n in z.namelist():
-                if re.match(r"ppt/slides/slide\d+\.xml$", n):
-                    out[n] = z.read(n)
-    except (OSError, zipfile.BadZipFile):
-        return None
-    return out
-
-
-def _audit_paper(outdir, inputdir):
-    items = []
-    res = _j(os.path.join(outdir, "result.json")) or {}
-    ev = _rows(os.path.join(outdir, "evidence_map.csv"))
-    slides = res.get("slides") or []
-    items.append(_item(
-        "evidence_map_complete", "结果可核验性",
-        "PPT 里的数字说不出来自论文哪一段，答辩被问住",
-        "{} 页对应 {} 条证据映射".format(len(slides), len(ev)),
-        {"slides": len(slides), "evidence_rows": len(ev)},
-        bool(ev) and len(ev) >= len(slides),
-        "evidence_map.csv 行数与 result.json.slides 比对"))
-
-    notes = sum(1 for s in slides if s.get("has_notes") or str(s.get("notes") or "").strip())
-    items.append(_item(
-        "speaker_notes", "使用增益",
-        "生成只有标题的空壳页，讲稿要重写一遍",
-        "{} 页中 {} 页带备注".format(len(slides), notes),
-        {"slides": len(slides), "with_notes": notes}, bool(slides) and notes == len(slides),
-        "result.json.slides 的 has_notes / notes 字段"))
-
-    deck = os.path.join(outdir, "deck.pptx")
-    media = []
-    try:
-        with zipfile.ZipFile(deck) as z:
-            media = [n for n in z.namelist() if n.startswith("ppt/media/")]
-    except (OSError, zipfile.BadZipFile):
-        media = []
-    items.append(_item(
-        "figure_embedded", "实际效果",
-        "全是文字页，论文里的图一张没进 PPT，或者截图贴得模糊",
-        "deck.pptx 内嵌媒体 {} 个：{}".format(len(media), ", ".join(os.path.basename(m) for m in media[:3])),
-        {"media": [os.path.basename(m) for m in media]}, bool(media),
-        "解压 deck.pptx 统计 ppt/media/ 下的图片"))
-
-    issues = res.get("issues") or []
-    overflow = [i for i in issues if "overflow" in str(i.get("kind", "")).lower()]
-    items.append(_item(
-        "no_text_overflow", "实际效果",
-        "整段论文正文搬进文本框，放映时溢出页面",
-        "版面审计问题 {} 条，其中溢出 {}".format(len(issues), len(overflow)),
-        {"issues": len(issues), "overflow": len(overflow)}, len(overflow) == 0,
-        "result.json.issues 的 kind 分类"))
-    return items, res
-
-
-def _audit_edit(outdir, inputdir):
-    items = []
-    res = _j(os.path.join(outdir, "result.json")) or {}
-    log = _rows(os.path.join(outdir, "edit_log.csv"))
-    applied = [r for r in log if str(r.get("applied", "")).lower() in ("true", "1", "yes")]
-    items.append(_item(
-        "edits_applied", "实际效果",
-        "让改第 2 页，改成了第 3 页或全篇替换",
-        "{} 条指令，{} 条命中目标页".format(len(log), len(applied)),
-        {"instructions": len(log), "applied": len(applied)},
-        bool(log) and len(applied) == len(log),
-        "edit_log.csv 的 applied 列"))
-
-    v0 = os.path.join(outdir, "deck_v0.pptx")
-    last = os.path.join(outdir, "deck_edited.pptx")
-    changed, scope_ok = None, None
-    if os.path.exists(v0) and os.path.exists(last):
-        a, b = _slide_xml(v0), _slide_xml(last)
-        if a and b:
-            changed = sorted(n for n in a if a.get(n) != b.get(n))
-            targets = {int(r["slide"]) for r in log if _num(r.get("slide"))}
-            scope_ok = all(int(re.search(r"slide(\d+)\.xml", n).group(1)) in targets for n in changed)
-            items.append(_item(
-                "change_scope_respected", "实际效果",
-                "改一页把整篇版式都动了，原有排版返工",
-                "实际变化的幻灯片 {} 张，指令目标 {}".format(len(changed), sorted(targets)),
-                {"changed": changed, "targets": sorted(targets)}, scope_ok,
-                "按 ppt/slides/slideN.xml 逐页比对 v0 与最终稿"))
-    snapshots = [f for f in os.listdir(outdir) if re.match(r"deck_v\d+\.pptx$", f)]
-    items.append(_item(
-        "version_snapshots", "可靠体验",
-        "改坏了没法回退，只能重做",
-        "保留版本快照 {} 个".format(len(snapshots)),
-        {"snapshots": sorted(snapshots)}, len(snapshots) >= len(log),
-        "输出目录中 deck_vN.pptx 计数"))
-    return items, res
-
-
-def _audit_template(outdir, inputdir):
-    items = []
-    res = _j(os.path.join(outdir, "result.json")) or {}
-    usage = _rows(os.path.join(outdir, "layout_usage.csv"))
-    inside = [r for r in usage if str(r.get("layout_in_template", "")).lower() in ("true", "1", "yes")]
-    items.append(_item(
-        "layouts_from_template", "实际效果",
-        "自己重建版式，母版/占位符全丢，客户改不动",
-        "{} 页，{} 页使用模板内版式".format(len(usage), len(inside)),
-        {"slides": len(usage), "from_template": len(inside)},
-        bool(usage) and len(inside) == len(usage),
-        "layout_usage.csv 的 layout_in_template 列"))
-
-    checks = {c.get("id"): c for c in (res.get("checks") or [])}
-    inh = checks.get("theme_fonts_inherited") or {}
-    items.append(_item(
-        "theme_fonts_inherited", "创新增益",
-        "每页硬写字体名，换模板时字号字体全不对",
-        "显式字体名 {} 处（模板应继承主题字体）".format(inh.get("measured")),
-        {"measured": inh.get("measured")}, bool(inh.get("pass")),
-        "result.json.checks 的 theme_fonts_inherited"))
-
-    ladder = checks.get("typography_ladder_consistent") or {}
-    items.append(_item(
-        "typography_ladder", "实际效果",
-        "标题 22/26/30 混用，正文 9/10/11 混用",
-        "字号层级：{}".format(ladder.get("measured")),
-        {"measured": ladder.get("measured")}, bool(ladder.get("pass")),
-        "result.json.checks 的 typography_ladder_consistent"))
-    return items, res
-
-
 AUDITORS = {
     "data": _audit_data,
-    "series": _audit_series,
-    "text": _audit_text,
-    "export": _audit_export,
-    "paper": _audit_paper,
-    "edit": _audit_edit,
-    "template": _audit_template,
 }
 
 TITLES = {
-    "data": "科研数据处理", "series": "系列图风格统一", "text": "图内文字与双语",
-    "export": "规范导出", "paper": "论文转 PPT", "edit": "PPT 编辑", "template": "模板适配",
+    "data": "科研数据处理",
 }
-
 
 def audit(family, outdir, inputdir=None):
     if family not in AUDITORS:
@@ -672,7 +308,6 @@ def audit(family, outdir, inputdir=None):
     }
     return payload
 
-
 def render(payload):
     lines = [
         "# 产物级对照复核 · {}".format(payload["family_title"]),
@@ -695,7 +330,6 @@ def render(payload):
         "> " + payload["boundary"],
     ]
     return "\n".join(lines)
-
 
 def main(argv=None):
     import argparse  # noqa: PLC0415
